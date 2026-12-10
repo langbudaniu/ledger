@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>微信记账本 · 自动记账</title>
+<style>
+  :root{
+    --bg:#f4f5f7; --card:#ffffff; --ink:#1c1c1e; --sub:#8a8a8e; --line:#ececef;
+    --green:#16a34a; --red:#e11d48; --orange:#f97316; --blue:#2563eb;
+    --radius:18px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;background:var(--bg);color:var(--ink);padding:16px 14px 40px;max-width:560px;margin:0 auto}
+  header{display:flex;align-items:baseline;justify-content:space-between;margin:4px 2px 16px}
+  header h1{font-size:20px;font-weight:700}
+  header span{font-size:12px;color:var(--sub)}
+  .card{background:var(--card);border-radius:var(--radius);padding:16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+  .card h2{font-size:14px;font-weight:600;margin-bottom:12px}
+  /* 概览卡片 */
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .stat{background:#fafafa;border-radius:14px;padding:12px}
+  .stat .label{font-size:12px;color:var(--sub);margin-bottom:6px}
+  .stat .val{font-size:19px;font-weight:700}
+  .stat .sub{font-size:11px;color:var(--sub);margin-top:3px}
+  .good{color:var(--green)} .bad{color:var(--red)} .warn{color:var(--orange)}
+  /* 表单 */
+  textarea{width:100%;min-height:120%;border:1px solid var(--line);border-radius:12px;padding:12px;font-size:14px;line-height:1.6;resize:vertical;background:#fff;color:var(--ink);font-family:inherit}
+  textarea:focus{outline:none;border-color:var(--blue)}
+  .row{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+  button{border:none;border-radius:12px;padding:12px 16px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit}
+  .btn-primary{background:var(--blue);color:#fff;flex:1}
+  .btn-ghost{background:#f0f0f3;color:var(--ink)}
+  .btn-danger{background:#fdecef;color:var(--red)}
+  .input-line{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .input-line label{font-size:13px;color:var(--sub);width:70px;flex:none}
+  .input-line input{flex:1;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px;font-family:inherit}
+  .input-line input:focus{outline:none;border-color:var(--blue)}
+  /* 图表 */
+  canvas{width:100%;height:auto;display:block}
+  /* 表格 */
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:10px 6px;text-align:left;border-bottom:1px solid var(--line)}
+  th{color:var(--sub);font-weight:500;font-size:12px}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  .del{color:var(--red);font-size:12px;background:none;padding:4px 8px;cursor:pointer}
+  .empty{color:var(--sub);text-align:center;padding:24px 0;font-size:13px}
+  .msg{font-size:13px;margin-top:10px;min-height:18px}
+  .msg.ok{color:var(--green)} .msg.err{color:var(--red)}
+  .month-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .month-tabs button{padding:8px 14px;font-size:13px;background:#f0f0f3;color:var(--sub)}
+  .month-tabs button.active{background:var(--blue);color:#fff}
+  footer{font-size:11px;color:var(--sub);text-align:center;margin-top:20px;line-height:1.7}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📌 微信记账本</h1>
+  <span>本地保存 · 不上传服务器</span>
+</header>
+
+<!-- 概览 -->
+<section class="card">
+  <h2>额度概览</h2>
+  <div class="grid" id="overview"></div>
+</section>
+
+<!-- 粘贴导入 -->
+<section class="card">
+  <h2>① 粘贴微信记账本日报</h2>
+  <textarea id="raw" placeholder="把微信记账本「记账日报」整段复制粘贴到这里，例如：&#10;&#10;记账日报&#10;12月9日(周三)日报&#10;昨日支出: ¥87.70，共3笔&#10;昨日入账: ¥0.00&#10;本月统计: 12月已支出¥800.89，已入账¥207.62&#10;点击查看昨日收支明细，还能补充其他收支"></textarea>
+  <div class="row">
+    <button class="btn-primary" onclick="importFromClipboard()">解析并记录</button>
+    <button class="btn-ghost" onclick="manualAdd()">手动补记</button>
+  </div>
+  <div class="msg" id="msg"></div>
+</section>
+
+<!-- 预算设置 -->
+<section class="card">
+  <h2>② 月度预算设置</h2>
+  <div class="input-line">
+    <label>月额度 ¥</label>
+    <input type="number" id="budget" min="0" step="0.01" placeholder="例如 1500">
+  </div>
+  <div class="row">
+    <button class="btn-primary" onclick="saveBudget()">保存预算</button>
+  </div>
+</section>
+
+<!-- 图表 -->
+<section class="card">
+  <h2>③ 日消费走势</h2>
+  <div class="month-tabs" id="monthTabs"></div>
+  <canvas id="chart" width="520" height="220"></canvas>
+</section>
+
+<!-- 明细 -->
+<section class="card">
+  <h2>④ 收支明细</h2>
+  <div style="overflow-x:auto">
+    <table>
+      <thead>
+        <tr><th>日期</th><th class="num">支出</th><th class="num">入账</th><th class="num">笔数</th><th></th></tr>
+      </thead>
+      <tbody id="records"></tbody>
+    </table>
+  </div>
+  <div class="row">
+    <button class="btn-ghost" onclick="exportReport()">导出月报文本</button>
+    <button class="btn-danger" onclick="clearAll()">清空全部数据</button>
+  </div>
+</section>
+
+<footer>
+  数据仅保存在当前浏览器本地（localStorage），清除浏览器数据会丢失，请定期用「导出月报」备份。<br>
+  部署到 GitHub Pages：把本文件命名为 index.html 上传到仓库，开启 Pages 即可。
+</footer>
+
+<script>
+// ============ 数据层 ============
+const KEY = "wechat_ledger_v1";
+let state = load();
+let activeMonth = null; // 当前查看月份
+
+function load(){
+  try{
+    const raw = localStorage.getItem(KEY);
+    if(raw){ const d = JSON.parse(raw); return { month_budget: d.month_budget ?? 1500, records: d.records ?? [] }; }
+  }catch(e){}
+  return { month_budget: 1500, records: [] };
+}
+function save(){ localStorage.setItem(KEY, JSON.stringify(state)); }
+
+function pad(n){ return String(n).padStart(2,"0"); }
+function todayYM(){ const d=new Date(); return { y:d.getFullYear(), m:d.getMonth()+1 }; }
+
+// ============ 解析 ============
+function parseText(text){
+  const res = { month:null, day:null, spend:null, income:null, count:null };
+  let m = text.match(/(\d{1,2})月(\d{1,2})日/);
+  if(m){ res.month=+m[1]; res.day=+m[2]; }
+  m = text.match(/昨日支出[:：]\s*¥\s*([0-9]+(?:\.[0-9]+)?)/);
+  if(m) res.spend = parseFloat(m[1]);
+  m = text.match(/昨日入账[:：]\s*¥\s*([0-9]+(?:\.[0-9]+)?)/);
+  if(m) res.income = parseFloat(m[1]);
+  m = text.match(/共\s*(\d+)\s*笔/);
+  if(m) res.count = parseInt(m[1],10);
+  return res;
+}
+
+function importFromClipboard(){
+  const text = document.getElementById("raw").value.trim();
+  const msg = document.getElementById("msg");
+  if(!text){ msg.className="msg err"; msg.textContent="请先粘贴日报文本"; return; }
+  const p = parseText(text);
+  if(p.spend===null && p.income===null){ msg.className="msg err"; msg.textContent="没能解析出金额，请核对文本格式"; return; }
+  addRecord(p);
+  document.getElementById("raw").value="";
+  msg.className="msg ok";
+  msg.textContent=`✅ 已记录 ${p.month}月${p.day}日：支出 ¥${(p.spend||0).toFixed(2)}，入账 ¥${(p.income||0).toFixed(2)}`;
+}
+
+function manualAdd(){
+  const input = prompt("手动补记：请粘贴同格式日报文本：","");
+  if(input===null) return;
+  const p = parseText(input);
+  if(p.spend===null && p.income===null){ alert("未能解析金额"); return; }
+  const msg = document.getElementById("msg");
+  addRecord(p);
+  msg.className="msg ok";
+  msg.textContent=`✅ 已补记 ${p.month||"?"}月${p.day||"?"}日：支出 ¥${(p.spend||0).toFixed(2)}`;
+}
+
+function addRecord(p){
+  const now = new Date();
+  if(!p.month) p.month = now.getMonth()+1;
+  if(!p.day) p.day = now.getDate();
+  if(p.spend===null) p.spend=0;
+  if(p.income===null) p.income=0;
+  if(p.count===null) p.count=0;
+  // 同一天覆盖（重复导入日报时更新而不是累加）
+  const idx = state.records.findIndex(r=>r.month===p.month && r.day===p.day);
+  const rec = { month:p.month, day:p.day, spend:+p.spend.toFixed(2), income:+p.income.toFixed(2), count:p.count };
+  if(idx>=0) state.records[idx]=rec; else state.records.push(rec);
+  state.records.sort((a,b)=> a.month-b.month || a.day-b.day);
+  save(); render();
+}
+
+function delRecord(month,day){
+  if(!confirm("删除该天记录？")) return;
+  state.records = state.records.filter(r=>!(r.month===month&&r.day===day));
+  save(); render();
+}
+
+function saveBudget(){
+  const v = parseFloat(document.getElementById("budget").value);
+  if(isNaN(v)||v<0){ alert("请输入有效金额"); return; }
+  state.month_budget = v;
+  save(); render();
+  const msg=document.getElementById("msg"); msg.className="msg ok"; msg.textContent="✅ 预算已保存";
+}
+
+// ============ 统计 ============
+function monthRecords(m){ return state.records.filter(r=>r.month===m); }
+function monthSum(m){
+  const rs=monthRecords(m);
+  return { spend:rs.reduce((s,r)=>s+r.spend,0), income:rs.reduce((s,r)=>s+r.income,0), n:rs.length };
+}
+function daysInMonth(y,m){ return new Date(y,m,0).getDate(); }
+
+function currentMonth(){ return activeMonth ?? todayYM().m; }
+
+// ============ 渲染 ============
+function render(){
+  document.getElementById("budget").value = state.month_budget;
+  const { y, m } = todayYM();
+  const ms = monthSum(m);
+  const budget = state.month_budget;
+  const monthLeft = budget - ms.spend;
+  const days = daysInMonth(y,m);
+  const dailyAvg = budget / days;
+  const todayRec = state.records.find(r=>r.month===m && r.day===new Date().getDate());
+  const todaySpend = todayRec ? todayRec.spend : 0;
+  const todayLeft = dailyAvg - todaySpend;
+
+  const ov = document.getElementById("overview");
+  ov.innerHTML = `
+    <div class="stat"><div class="label">月预算</div><div class="val">¥${budget.toFixed(2)}</div><div class="sub">本月已花 ¥${ms.spend.toFixed(2)}</div></div>
+    <div class="stat"><div class="label">月度剩余</div><div class="val ${monthLeft>=0?'good':'bad'}">¥${monthLeft.toFixed(2)}</div><div class="sub ${monthLeft>=0?'good':'bad'}">${monthLeft>=0?'预算内':'已超支'}</div></div>
+    <div class="stat"><div class="label">今日额度</div><div class="val">¥${dailyAvg.toFixed(2)}</div><div class="sub">日均预算</div></div>
+    <div class="stat"><div class="label">今日剩余</div><div class="val ${todayLeft>=0?'good':'bad'}">¥${todayLeft.toFixed(2)}</div><div class="sub">今日已花 ¥${todaySpend.toFixed(2)}</div></div>
+  `;
+
+  renderTabs();
+  renderTable();
+  drawChart();
+}
+
+function renderTabs(){
+  const months = [...new Set(state.records.map(r=>r.month))].sort((a,b)=>a-b);
+  if(!months.includes(currentMonth())) months.push(currentMonth());
+  const box = document.getElementById("monthTabs");
+  box.innerHTML = months.map(mt=>`<button class="${mt===currentMonth()?'active':''}" onclick="setMonth(${mt})">${mt}月</button>`).join("");
+}
+function setMonth(mt){ activeMonth=mt; render(); }
+
+function renderTable(){
+  const m = currentMonth();
+  const rs = monthRecords(m);
+  const tb = document.getElementById("records");
+  if(!rs.length){ tb.innerHTML=`<tr><td colspan="5" class="empty">暂无 ${m} 月记录</td></tr>`; return; }
+  tb.innerHTML = rs.map(r=>`
+    <tr>
+      <td>${r.month}月${r.day}日</td>
+      <td class="num">¥${r.spend.toFixed(2)}</td>
+      <td class="num">¥${r.income.toFixed(2)}</td>
+      <td class="num">${r.count}</td>
+      <td><button class="del" onclick="delRecord(${r.month},${r.day})">删除</button></td>
+    </tr>`).join("");
+}
+
+// ============ 图表（原生 canvas） ============
+function drawChart(){
+  const canvas = document.getElementById("chart");
+  const ctx = canvas.getContext("2d");
+  const W=canvas.width, H=canvas.height, pad=28;
+  ctx.clearRect(0,0,W,H);
+  const m = currentMonth();
+  const rs = monthRecords(m).slice().sort((a,b)=>a.day-b.day);
+  if(rs.length===0){
+    ctx.fillStyle="#8a8a8e"; ctx.font="14px sans-serif"; ctx.textAlign="center";
+    ctx.fillText("暂无消费数据", W/2, H/2); return;
+  }
+  const maxV = Math.max(...rs.map(r=>r.spend), 1);
+  // 网格 + Y 轴刻度
+  ctx.strokeStyle="#eee"; ctx.fillStyle="#8a8a8e"; ctx.font="11px sans-serif"; ctx.textAlign="right";
+  for(let i=0;i<=4;i++){
+    const y = pad + (H-pad*2) * i/4;
+    ctx.beginPath(); ctx.moveTo(pad,y); ctx.lineTo(W-10,y); ctx.stroke();
+    ctx.fillText("¥"+(maxV*(4-i)/4).toFixed(0), pad-4, y+4);
+  }
+  const stepX = rs.length===1 ? (W-pad*2)/2 : (W-pad*2)/(rs.length-1);
+  // 折线
+  ctx.strokeStyle="#f97316"; ctx.lineWidth=2.5; ctx.beginPath();
+  rs.forEach((r,i)=>{
+    const x = pad + stepX*i;
+    const y = H-pad - (r.spend/maxV)*(H-pad*2);
+    i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+  });
+  ctx.stroke();
+  // 点 + 标签
+  ctx.fillStyle="#f97316"; ctx.textAlign="center";
+  rs.forEach((r,i)=>{
+    const x = pad + stepX*i;
+    const y = H-pad - (r.spend/maxV)*(H-pad*2);
+    ctx.beginPath(); ctx.arc(x,y,4,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle="#8a8a8e"; ctx.font="10px sans-serif";
+    ctx.fillText(r.day+"日", x, H-8);
+    ctx.fillStyle="#f97316";
+  });
+}
+
+// ============ 导出 / 清空 ============
+function exportReport(){
+  const m = currentMonth();
+  const rs = monthRecords(m);
+  const s = monthSum(m);
+  const lines = [];
+  lines.push(`【${m}月 记账月报】`);
+  lines.push(`月预算：¥${state.month_budget.toFixed(2)}`);
+  lines.push(`本月支出：¥${s.spend.toFixed(2)}（${rs.length} 天记录）`);
+  lines.push(`本月入账：¥${s.income.toFixed(2)}`);
+  lines.push(`月度剩余：¥${(state.month_budget-s.spend).toFixed(2)}`);
+  lines.push("");
+  lines.push("明细：");
+  rs.forEach(r=>lines.push(`  ${r.month}月${r.day}日  支出 ¥${r.spend.toFixed(2)}  入账 ¥${r.income.toFixed(2)}  ${r.count}笔`));
+  const text = lines.join("\n");
+  const blob = new Blob([text], {type:"text/plain;charset=utf-8"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${m}月报.txt`;
+  a.click();
+  prompt("复制月报：", text);
+}
+
+function clearAll(){
+  if(!confirm("确定清空全部记录和预算？此操作不可恢复！")) return;
+  localStorage.removeItem(KEY);
+  state = { month_budget:1500, records:[] };
+  activeMonth=null;
+  render();
+}
+
+render();
+</script>
+</body>
+</html>
+<!-- （注：内容由AI生成） -->
